@@ -1,35 +1,7 @@
 import express from "express";
+import * as ytm from "../services/ytmusic.js";
 
 const router = express.Router();
-const BASE = (process.env.YTM_SERVICE_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
-
-async function proxy(path, params = {}) {
-  const url = new URL(BASE + path);
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, value);
-  }
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25000);
-  try {
-    const response = await fetch(url, { signal: controller.signal });
-    const text = await response.text();
-    if (!response.ok) {
-      let message = "Music service could not complete this request.";
-      try {
-        const parsed = JSON.parse(text);
-        if (parsed.detail) message = parsed.detail;
-      } catch {
-        /* keep default */
-      }
-      const error = new Error(message);
-      error.status = response.status === 502 ? 502 : 500;
-      throw error;
-    }
-    return JSON.parse(text);
-  } finally {
-    clearTimeout(timeout);
-  }
-}
 
 const wrap = (handler) => async (req, res, next) => {
   try {
@@ -37,41 +9,53 @@ const wrap = (handler) => async (req, res, next) => {
     res.set("Cache-Control", "private, max-age=60");
     res.json(data);
   } catch (err) {
+    err.status = err.status || 502;
     next(err);
   }
 };
 
-router.get("/home", wrap(() => proxy("/home")));
-router.get("/explore", wrap(() => proxy("/explore")));
-router.get("/charts", wrap((req) => proxy("/charts", { country: req.query.country || "IN" })));
-router.get("/moods", wrap(() => proxy("/moods")));
-router.get("/mood/:params", wrap((req) => proxy(`/moods/${encodeURIComponent(req.params.params)}`)));
+router.get("/home", wrap(() => ytm.getHome()));
+router.get("/explore", wrap(() => ytm.getExplore()));
+router.get("/charts", wrap((req) => ytm.getCharts(req.query.country || "IN")));
+router.get("/moods", wrap(() => ytm.getMoods()));
+router.get(
+  "/mood/:params",
+  wrap((req) => ytm.getMoodPlaylists(req.params.params, Number(req.query.limit) || 16))
+);
 
 router.get(
   "/search",
-  wrap((req) =>
-    proxy("/search", {
-      q: req.query.q,
-      filter: req.query.filter,
-      limit: req.query.limit || 20,
-    })
-  )
+  wrap((req) => {
+    const q = String(req.query.q || "").trim();
+    if (!q) {
+      const err = new Error("Query 'q' is required.");
+      err.status = 400;
+      throw err;
+    }
+    return ytm.search(q, req.query.filter || null, Number(req.query.limit) || 20);
+  })
 );
 
-router.get("/suggest", wrap((req) => proxy("/suggest", { q: req.query.q })));
-router.get("/track/:id", wrap((req) => proxy(`/song/${encodeURIComponent(req.params.id)}`)));
-router.get("/album/:id", wrap((req) => proxy(`/album/${encodeURIComponent(req.params.id)}`)));
-router.get("/artist/:id", wrap((req) => proxy(`/artist/${encodeURIComponent(req.params.id)}`)));
+router.get(
+  "/suggest",
+  wrap((req) => {
+    const q = String(req.query.q || "").trim();
+    if (!q) return { items: [] };
+    return ytm.suggest(q);
+  })
+);
+
+router.get("/track/:id", wrap((req) => ytm.getSong(req.params.id)));
+router.get("/album/:id", wrap((req) => ytm.getAlbum(req.params.id)));
+router.get("/artist/:id", wrap((req) => ytm.getArtist(req.params.id)));
 router.get(
   "/playlist/:id",
-  wrap((req) => proxy(`/playlist/${encodeURIComponent(req.params.id)}`, { limit: req.query.limit }))
+  wrap((req) => ytm.getPlaylist(req.params.id, Number(req.query.limit) || 200))
 );
 router.get(
   "/upnext",
-  wrap((req) =>
-    proxy("/upnext", { video_id: req.query.videoId, limit: req.query.limit || 25 })
-  )
+  wrap((req) => ytm.getUpNext(String(req.query.videoId || ""), Number(req.query.limit) || 25))
 );
-router.get("/lyrics/:id", wrap((req) => proxy(`/lyrics/${encodeURIComponent(req.params.id)}`)));
+router.get("/lyrics/:id", wrap((req) => ytm.getLyrics(req.params.id)));
 
 export default router;
