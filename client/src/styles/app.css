@@ -3274,10 +3274,13 @@
   left: calc(var(--sidebar-w) + 16px);
   right: 16px;
   bottom: 18px;
+  width: auto;
   height: auto;
   padding: 0;
   z-index: 50;
   pointer-events: none;
+  display: flex;
+  justify-content: center;
 }
 
 .player {
