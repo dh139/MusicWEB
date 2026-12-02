@@ -1,12 +1,22 @@
 import { createPortal } from "react-dom";
 import { Pause, Play, Trash2, X } from "lucide-react";
 import { usePlayer } from "../store/PlayerContext";
-import { artistNames, cx } from "../lib/format";
+import { artistNames, cx, plural } from "../lib/format";
 import { Artwork } from "./ui";
 
 export default function QueuePanel() {
-  const { queueOpen, setQueueOpen, queue, index, current, playing, playAt, removeFromQueue, toggle, contextLabel } =
-    usePlayer();
+  const {
+    queueOpen,
+    setQueueOpen,
+    queue,
+    index,
+    current,
+    playing,
+    playAt,
+    removeFromQueue,
+    toggle,
+    contextLabel,
+  } = usePlayer();
 
   if (!queueOpen) return null;
 
@@ -14,15 +24,15 @@ export default function QueuePanel() {
     <>
       <button className="queue-backdrop" aria-label="Close queue" onClick={() => setQueueOpen(false)} />
       <aside className="queue-panel" aria-label="Play queue">
+        <div className="queue-grab" aria-hidden="true" />
         <div className="queue-head">
-          <h3>Queue</h3>
-          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <div>
+            <h3>Queue</h3>
+            <span className="queue-count">{plural(queue.length, "track")}</span>
+          </div>
+          <div className="queue-head-actions">
             {current ? (
-              <button
-                className="btn btn-ghost btn-sm"
-                onClick={toggle}
-                style={{ height: 32, padding: "0 12px", fontSize: 12.5 }}
-              >
+              <button className="btn btn-ghost btn-sm" onClick={toggle}>
                 {playing ? (
                   <>
                     <Pause size={13} fill="currentColor" /> Pause
@@ -66,6 +76,8 @@ export default function QueuePanel() {
                         <span />
                         <span />
                       </span>
+                    ) : isCurrent ? (
+                      <Play size={11} fill="currentColor" />
                     ) : (
                       i + 1
                     )}
@@ -78,8 +90,7 @@ export default function QueuePanel() {
                     <span className="queue-artist">{artistNames(track.artists)}</span>
                   </span>
                   <button
-                    className="icon-btn"
-                    style={{ width: 32, height: 32 }}
+                    className="icon-btn queue-remove"
                     aria-label={`Remove ${track.title} from queue`}
                     onClick={(e) => {
                       e.stopPropagation();

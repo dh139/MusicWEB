@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Clock3, Heart, ListMusic, Music4, Plus, Sparkles, User } from "lucide-react";
-import { useAuth } from "../store/AuthContext";
+import { Clock3, Heart, ListMusic, Music4, Plus, Sparkles } from "lucide-react";
 import { useLibrary } from "../store/LibraryContext";
 import { usePlayer } from "../store/PlayerContext";
-import { initials, plural } from "../lib/format";
+import { plural } from "../lib/format";
 import { TrackRow } from "../components/TrackRow";
-import { Artwork, EmptyState, TrackSkeletonRows } from "../components/ui";
+import { Artwork, EmptyState } from "../components/ui";
 import { CreatePlaylistDialog } from "../components/Dialogs";
 
 const FILTERS = [
@@ -16,8 +15,7 @@ const FILTERS = [
 ];
 
 export default function Library() {
-  const { user } = useAuth();
-  const { likes, playlists, recent, loading } = useLibrary();
+  const { likes, playlists, recent } = useLibrary();
   const { playQueue } = usePlayer();
   const [filter, setFilter] = useState("all");
   const [creating, setCreating] = useState(false);
@@ -34,18 +32,12 @@ export default function Library() {
             Your library
           </h1>
           <p className="page-sub">
-            {user ? `Signed in as ${user.email}` : "Saved on this device — sign in to sync everywhere."}
+            Saved in this browser. Likes, playlists and history stay on this device.
           </p>
         </div>
-        {user ? (
-          <button className="btn btn-accent btn-sm" onClick={() => setCreating(true)}>
-            <Plus size={16} /> New playlist
-          </button>
-        ) : (
-          <Link className="btn btn-accent btn-sm" to="/signup">
-            <User size={15} /> Sign in to sync
-          </Link>
-        )}
+        <button className="btn btn-accent btn-sm" onClick={() => setCreating(true)}>
+          <Plus size={16} /> New playlist
+        </button>
       </div>
 
       <div className="filter-row">
@@ -93,21 +85,19 @@ export default function Library() {
             </Link>
           ))}
 
-          {user ? (
-            <button
-              className="library-card"
-              onClick={() => setCreating(true)}
-              style={{ borderStyle: "dashed", background: "transparent" }}
-            >
-              <span className="library-art" style={{ background: "rgba(255,255,255,0.04)" }}>
-                <Plus size={20} />
-              </span>
-              <span className="library-text">
-                <b>Create a playlist</b>
-                <span>Start from scratch</span>
-              </span>
-            </button>
-          ) : null}
+          <button
+            className="library-card"
+            onClick={() => setCreating(true)}
+            style={{ borderStyle: "dashed", background: "transparent" }}
+          >
+            <span className="library-art" style={{ background: "rgba(255,255,255,0.04)" }}>
+              <Plus size={20} />
+            </span>
+            <span className="library-text">
+              <b>Create a playlist</b>
+              <span>Start from scratch</span>
+            </span>
+          </button>
         </div>
       ) : null}
 
@@ -117,16 +107,10 @@ export default function Library() {
             <ListMusic size={24} />
           </div>
           <h3>No playlists yet</h3>
-          <p>{user ? "Your own playlists will live here." : "Sign in to build playlists of your own."}</p>
-          {user ? (
-            <button className="btn btn-accent" onClick={() => setCreating(true)}>
-              Create your first playlist
-            </button>
-          ) : (
-            <Link className="btn btn-accent" to="/signup">
-              Create a free account
-            </Link>
-          )}
+          <p>Build a set for the drive, the gym, or a slow Sunday morning.</p>
+          <button className="btn btn-accent" onClick={() => setCreating(true)}>
+            Create your first playlist
+          </button>
         </div>
       ) : null}
 
@@ -143,12 +127,17 @@ export default function Library() {
             ) : null}
           </div>
 
-          {loading && !recent.length ? (
-            <TrackSkeletonRows count={5} />
-          ) : recent.length ? (
+          {recent.length ? (
             <div className="track-list">
               {recent.slice(0, 12).map((track, i) => (
-                <TrackRow key={`${track.id}-${i}`} track={track} index={i} list={recent} contextLabel="Recently played" showAlbum={false} />
+                <TrackRow
+                  key={`${track.id}-${i}`}
+                  track={track}
+                  index={i}
+                  list={recent}
+                  contextLabel="Recently played"
+                  showAlbum={false}
+                />
               ))}
             </div>
           ) : (

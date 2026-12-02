@@ -1,185 +1,212 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { api } from "../lib/api";
-import { useAuth } from "./AuthContext";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useToast } from "./ToastContext";
 
 const LibraryContext = createContext(null);
-const GUEST_KEY = "rasa:guest-likes";
 
-function readGuestLikes() {
+const KEYS = {
+  likes: "rasa:likes",
+  playlists: "rasa:playlists",
+  recent: "rasa:recent",
+};
+
+const LEGACY_GUEST_LIKES = "rasa:guest-likes";
+
+function readJson(key, fallback) {
   try {
-    const raw = localStorage.getItem(GUEST_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((t) => t?.id) : [];
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed ?? fallback;
   } catch {
-    return [];
+    return fallback;
   }
 }
 
-export function LibraryProvider({ children }) {
-  const { user } = useAuth();
-  const { toast } = useToast();
-  const [likes, setLikes] = useState(readGuestLikes);
-  const [playlists, setPlaylists] = useState([]);
-  const [recent, setRecent] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const isAuthed = Boolean(user);
+function persist(key, value) {
+  try {
+    const raw = JSON.stringify(value);
+    if (localStorage.getItem(key) !== raw) localStorage.setItem(key, raw);
+  } catch {
+    /* storage can be full or unavailable in private mode */
+  }
+}
 
-  const refresh = useCallback(async () => {
-    if (!user) {
-      setLikes(readGuestLikes());
-      setPlaylists([]);
-      setRecent([]);
-      return;
-    }
-    setLoading(true);
-    try {
-      const data = await api("/library");
-      setLikes(data.likes || []);
-      setPlaylists(data.playlists || []);
-      setRecent(data.recent || []);
-    } catch {
-      /* the library simply stays empty if the API is unavailable */
-    } finally {
-      setLoading(false);
-    }
-  }, [user]);
+function cleanTracks(list) {
+  return Array.isArray(list) ? list.filter((track) => track?.id) : [];
+}
+
+function readLikes() {
+  const stored = readJson(KEYS.likes, null);
+  if (Array.isArray(stored)) return cleanTracks(stored);
+  // Adopt likes saved by the old guest-only build.
+  const legacy = readJson(LEGACY_GUEST_LIKES, []);
+  return cleanTracks(legacy);
+}
+
+function normalizePlaylist(value) {
+  if (!value || typeof value !== "object") return null;
+  const tracks = cleanTracks(value.tracks);
+  return {
+    id: String(value.id || createId("pl")),
+    name: String(value.name || "Untitled playlist").slice(0, 80),
+    description: String(value.description || "").slice(0, 300),
+    tracks,
+    createdAt: Number(value.createdAt) || Date.now(),
+    updatedAt: Number(value.updatedAt) || Date.now(),
+    trackCount: tracks.length,
+    art: tracks[0]?.art || value.art || null,
+  };
+}
+
+function readPlaylists() {
+  const stored = readJson(KEYS.playlists, []);
+  if (!Array.isArray(stored)) return [];
+  return stored.map(normalizePlaylist).filter(Boolean);
+}
+
+function readRecent() {
+  return cleanTracks(readJson(KEYS.recent, [])).slice(0, 30);
+}
+
+function createId(prefix = "id") {
+  if (globalThis.crypto?.randomUUID) return `${prefix}_${globalThis.crypto.randomUUID().slice(0, 8)}`;
+  return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function withMeta(playlist) {
+  const tracks = cleanTracks(playlist.tracks);
+  return {
+    ...playlist,
+    tracks,
+    updatedAt: Date.now(),
+    trackCount: tracks.length,
+    art: tracks[0]?.art || playlist.art || null,
+  };
+}
+
+export function LibraryProvider({ children }) {
+  const { toast } = useToast();
+  const [likes, setLikes] = useState(readLikes);
+  const [playlists, setPlaylists] = useState(readPlaylists);
+  const [recent, setRecent] = useState(readRecent);
+
+  const playlistsRef = useRef(playlists);
+  playlistsRef.current = playlists;
+
+  /* Write through on every change, and mirror changes made in other tabs. */
+  useEffect(() => persist(KEYS.likes, likes), [likes]);
+  useEffect(() => persist(KEYS.playlists, playlists), [playlists]);
+  useEffect(() => persist(KEYS.recent, recent), [recent]);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    const onStorage = (event) => {
+      if (event.key === KEYS.likes) setLikes(readLikes());
+      else if (event.key === KEYS.playlists) {
+        const next = readPlaylists();
+        playlistsRef.current = next;
+        setPlaylists(next);
+      } else if (event.key === KEYS.recent) setRecent(readRecent());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
-  const isLiked = useCallback((trackId) => likes.some((t) => t.id === trackId), [likes]);
+  const commitPlaylists = useCallback((updater) => {
+    const next = typeof updater === "function" ? updater(playlistsRef.current) : updater;
+    playlistsRef.current = next;
+    setPlaylists(next);
+  }, []);
+
+  const isLiked = useCallback((trackId) => likes.some((track) => track.id === trackId), [likes]);
 
   const toggleLike = useCallback(
-    async (track) => {
-      if (!track?.id) return;
-      const liked = likes.some((t) => t.id === track.id);
-      const nextLikes = liked ? likes.filter((t) => t.id !== track.id) : [track, ...likes];
-
-      if (!user) {
-        setLikes(nextLikes);
-        try {
-          localStorage.setItem(GUEST_KEY, JSON.stringify(nextLikes));
-        } catch {
-          /* storage may be unavailable */
-        }
-        toast(liked ? "Removed from Liked Songs" : "Saved to Liked Songs");
-        return;
-      }
-
-      setLikes(nextLikes);
-      try {
-        const result = await api("/library/likes", { method: "POST", body: { track } });
-        toast(result.liked ? "Saved to Liked Songs" : "Removed from Liked Songs");
-      } catch (err) {
-        setLikes(likes);
-        toast(err.message);
-      }
-    },
-    [likes, user, toast]
-  );
-
-  const recordPlay = useCallback(
     (track) => {
       if (!track?.id) return;
-      setRecent((prev) => [track, ...prev.filter((t) => t.id !== track.id)].slice(0, 20));
-      if (user) api("/library/recent", { method: "POST", body: { track } }).catch(() => {});
+      const liked = likes.some((item) => item.id === track.id);
+      setLikes((prev) =>
+        liked ? prev.filter((item) => item.id !== track.id) : [track, ...prev]
+      );
+      toast(liked ? "Removed from Liked Songs" : "Saved to Liked Songs");
     },
-    [user]
+    [likes, toast]
   );
 
+  const recordPlay = useCallback((track) => {
+    if (!track?.id) return;
+    setRecent((prev) => [track, ...prev.filter((item) => item.id !== track.id)].slice(0, 30));
+  }, []);
+
   const createPlaylist = useCallback(
-    async (name, description = "") => {
-      if (!user) {
-        toast("Sign in to create playlists", { tone: "info" });
-        return null;
-      }
+    (name, description = "") => {
       const trimmed = String(name || "").trim();
       if (!trimmed) throw new Error("Give your playlist a name.");
-      try {
-        const data = await api("/library/playlists", {
-          method: "POST",
-          body: { name: trimmed, description: String(description || "").trim() },
-        });
-        const playlist = {
-          id: data.playlist.id,
-          name: data.playlist.name,
-          description: data.playlist.description || "",
-          trackCount: 0,
-          art: null,
-        };
-        setPlaylists((prev) => [playlist, ...prev]);
-        toast("Playlist created");
-        return playlist;
-      } catch (err) {
-        toast(err.message);
-        throw err;
-      }
+      const playlist = normalizePlaylist({
+        id: createId("pl"),
+        name: trimmed,
+        description: String(description || "").trim(),
+        tracks: [],
+        createdAt: Date.now(),
+      });
+      commitPlaylists((prev) => [playlist, ...prev]);
+      toast("Playlist created");
+      return playlist;
     },
-    [user, toast]
+    [commitPlaylists, toast]
   );
 
   const addTrackToPlaylist = useCallback(
-    async (playlistId, track) => {
-      if (!user) {
-        toast("Sign in to save playlists", { tone: "info" });
+    (playlistId, track) => {
+      if (!track?.id) return false;
+      const playlist = playlistsRef.current.find((item) => item.id === playlistId);
+      if (!playlist) {
+        toast("That playlist no longer exists", { tone: "info" });
         return false;
       }
-      try {
-        const data = await api(`/library/playlists/${playlistId}/tracks`, {
-          method: "POST",
-          body: { track },
-        });
-        setPlaylists((prev) =>
-          prev.map((p) =>
-            p.id === playlistId
-              ? { ...p, trackCount: data.trackCount, art: p.art || track.art || null }
-              : p
-          )
-        );
-        toast("Added to playlist");
-        return true;
-      } catch (err) {
-        toast(err.message);
+      if (playlist.tracks.some((item) => item.id === track.id)) {
+        toast("Already in this playlist", { tone: "info" });
         return false;
       }
+      commitPlaylists((prev) =>
+        prev.map((item) =>
+          item.id === playlistId ? withMeta({ ...item, tracks: [...item.tracks, track] }) : item
+        )
+      );
+      toast("Added to playlist");
+      return true;
     },
-    [user, toast]
+    [commitPlaylists, toast]
   );
 
   const removeTrackFromPlaylist = useCallback(
-    async (playlistId, trackId) => {
-      try {
-        const data = await api(`/library/playlists/${playlistId}/tracks/${trackId}`, {
-          method: "DELETE",
-        });
-        setPlaylists((prev) =>
-          prev.map((p) => (p.id === playlistId ? { ...p, trackCount: data.trackCount } : p))
-        );
-        toast("Removed from playlist");
-        return true;
-      } catch (err) {
-        toast(err.message);
-        return false;
-      }
+    (playlistId, trackId) => {
+      commitPlaylists((prev) =>
+        prev.map((item) =>
+          item.id === playlistId
+            ? withMeta({ ...item, tracks: item.tracks.filter((track) => track.id !== trackId) })
+            : item
+        )
+      );
+      toast("Removed from playlist");
+      return true;
     },
-    [toast]
+    [commitPlaylists, toast]
   );
 
   const deletePlaylist = useCallback(
-    async (playlistId) => {
-      try {
-        await api(`/library/playlists/${playlistId}`, { method: "DELETE" });
-        setPlaylists((prev) => prev.filter((p) => p.id !== playlistId));
-        toast("Playlist deleted");
-        return true;
-      } catch (err) {
-        toast(err.message);
-        return false;
-      }
+    (playlistId) => {
+      commitPlaylists((prev) => prev.filter((item) => item.id !== playlistId));
+      toast("Playlist deleted");
+      return true;
     },
-    [toast]
+    [commitPlaylists, toast]
   );
 
   const value = useMemo(
@@ -187,8 +214,7 @@ export function LibraryProvider({ children }) {
       likes,
       playlists,
       recent,
-      loading,
-      isAuthed,
+      loading: false,
       isLiked,
       toggleLike,
       recordPlay,
@@ -196,14 +222,11 @@ export function LibraryProvider({ children }) {
       addTrackToPlaylist,
       removeTrackFromPlaylist,
       deletePlaylist,
-      refresh,
     }),
     [
       likes,
       playlists,
       recent,
-      loading,
-      isAuthed,
       isLiked,
       toggleLike,
       recordPlay,
@@ -211,7 +234,6 @@ export function LibraryProvider({ children }) {
       addTrackToPlaylist,
       removeTrackFromPlaylist,
       deletePlaylist,
-      refresh,
     ]
   );
 

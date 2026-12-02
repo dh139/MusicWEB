@@ -9,6 +9,7 @@ import {
 } from "react";
 import { loadYouTubeAPI } from "../lib/youtube";
 import { artistNames } from "../lib/format";
+import { applyPalette, fallbackPalette, paletteFromArtwork } from "../lib/colors";
 import { useLibrary } from "./LibraryContext";
 import { useToast } from "./ToastContext";
 
@@ -47,6 +48,7 @@ export function PlayerProvider({ children }) {
   const sessionRef = useRef(0);
   const recordedRef = useRef(null);
   const errorCountRef = useRef(0);
+  const wantPlayRef = useRef(false);
 
   const current = queue[index] || null;
 
@@ -57,6 +59,7 @@ export function PlayerProvider({ children }) {
     if (!track?.id) return;
     sessionRef.current += 1;
     recordedRef.current = null;
+    wantPlayRef.current = true;
     const player = playerRef.current;
     if (!player?.loadVideoById) {
       loadedRef.current = null;
@@ -141,6 +144,33 @@ export function PlayerProvider({ children }) {
     startTrack(track);
   }, [ready, queue, index, startTrack]);
 
+  /* ------------------------ keep playing in the background ------------------ */
+  useEffect(() => {
+    const resumeIfNeeded = () => {
+      if (!wantPlayRef.current) return;
+      const player = playerRef.current;
+      if (!player?.getPlayerState) return;
+      const states = window.YT?.PlayerState || {};
+      const state = player.getPlayerState();
+      if (state !== states.PLAYING && state !== states.BUFFERING) {
+        try {
+          player.playVideo?.();
+        } catch {
+          /* the browser may require a fresh gesture */
+        }
+      }
+    };
+    const onVisibility = () => {
+      resumeIfNeeded();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", resumeIfNeeded);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", resumeIfNeeded);
+    };
+  }, []);
+
   /* --------------------------------- volume -------------------------------- */
   const setVolume = useCallback((value) => {
     const next = Math.min(1, Math.max(0, Number(value) || 0));
@@ -187,10 +217,12 @@ export function PlayerProvider({ children }) {
     if (!current) return;
     const player = playerRef.current;
     if (playing) {
+      wantPlayRef.current = false;
       player?.pauseVideo?.();
       setPlaying(false);
     } else {
       if (!player?.loadVideoById) return;
+      wantPlayRef.current = true;
       if (loadedRef.current !== current.id) startTrack(current);
       else player.playVideo?.();
       setPlaying(true);
@@ -203,6 +235,7 @@ export function PlayerProvider({ children }) {
       if (!snap.queue.length) return;
 
       if (auto && snap.repeat === "one") {
+        wantPlayRef.current = true;
         playerRef.current?.seekTo?.(0, true);
         playerRef.current?.playVideo?.();
         return;
@@ -213,10 +246,12 @@ export function PlayerProvider({ children }) {
       else if (snap.index + 1 < snap.queue.length) target = snap.index + 1;
       else if (snap.repeat === "all") target = 0;
       else if (auto) {
+        wantPlayRef.current = false;
         setPlaying(false);
         return;
       } else target = 0;
 
+      wantPlayRef.current = true;
       setIndex(target);
       setPlaying(true);
       startTrack(snap.queue[target]);
@@ -225,15 +260,17 @@ export function PlayerProvider({ children }) {
   );
 
   const prev = useCallback(() => {
-    const player = playerRef.current;
-    const time = player?.getCurrentTime?.() || 0;
-    if (time > 3) {
-      player?.seekTo?.(0, true);
-      return;
-    }
     const snap = stateRef.current;
     if (!snap.queue.length) return;
+    const player = playerRef.current;
+    if (snap.queue.length === 1) {
+      wantPlayRef.current = true;
+      player?.seekTo?.(0, true);
+      player?.playVideo?.();
+      return;
+    }
     const target = snap.index - 1 >= 0 ? snap.index - 1 : snap.queue.length - 1;
+    wantPlayRef.current = true;
     setIndex(target);
     setPlaying(true);
     startTrack(snap.queue[target]);
@@ -272,6 +309,7 @@ export function PlayerProvider({ children }) {
     (target) => {
       const snap = stateRef.current;
       if (!snap.queue[target]) return;
+      wantPlayRef.current = true;
       setIndex(target);
       setPlaying(true);
       startTrack(snap.queue[target]);
@@ -288,6 +326,7 @@ export function PlayerProvider({ children }) {
 
       if (!nextQueue.length) {
         loadedRef.current = null;
+        wantPlayRef.current = false;
         setPlaying(false);
         setIndex(0);
         playerRef.current?.stopVideo?.();
@@ -319,8 +358,23 @@ export function PlayerProvider({ children }) {
 
   /* --------------------------- media session glue --------------------------- */
   useEffect(() => {
-    if (!("mediaSession" in navigator) || !current) return;
+    if (!("mediaSession" in navigator)) return;
+    if (!current) {
+      try {
+        navigator.mediaSession.metadata = null;
+      } catch {
+        /* best-effort */
+      }
+      return;
+    }
     const art = current.art?.large || current.art?.medium;
+    const setHandler = (action, handler) => {
+      try {
+        navigator.mediaSession.setActionHandler(action, handler);
+      } catch {
+        /* action is not supported on this browser */
+      }
+    };
     try {
       navigator.mediaSession.metadata = new window.MediaMetadata({
         title: current.title || "",
@@ -328,14 +382,54 @@ export function PlayerProvider({ children }) {
         album: current.album || "RASA",
         artwork: art ? [{ src: art, sizes: "512x512", type: "image/jpeg" }] : [],
       });
-      navigator.mediaSession.setActionHandler("play", () => playerRef.current?.playVideo?.());
-      navigator.mediaSession.setActionHandler("pause", () => playerRef.current?.pauseVideo?.());
-      navigator.mediaSession.setActionHandler("nexttrack", () => next(false));
-      navigator.mediaSession.setActionHandler("previoustrack", () => prev());
     } catch {
-      /* Media Session is best-effort */
+      /* metadata is optional */
     }
-  }, [current, next, prev]);
+    setHandler("play", () => {
+      wantPlayRef.current = true;
+      playerRef.current?.playVideo?.();
+      setPlaying(true);
+    });
+    setHandler("pause", () => {
+      wantPlayRef.current = false;
+      playerRef.current?.pauseVideo?.();
+      setPlaying(false);
+    });
+    setHandler("nexttrack", () => next(false));
+    setHandler("previoustrack", () => prev());
+    setHandler("seekbackward", (event) => seek(getPlayback().time - (event.seekOffset || 10)));
+    setHandler("seekforward", (event) => seek(getPlayback().time + (event.seekOffset || 10)));
+    setHandler("seekto", (event) => {
+      if (typeof event.seekTime === "number") seek(event.seekTime);
+    });
+  }, [current, next, prev, seek, getPlayback]);
+
+  useEffect(() => {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+    } catch {
+      /* best-effort */
+    }
+  }, [playing]);
+
+  /* ------------------- colour theme follows the current song ---------------- */
+  useEffect(() => {
+    if (!current) {
+      applyPalette(null);
+      return;
+    }
+    const seed = current.id || current.title || "";
+    const art = current.art?.large || current.art?.medium || current.art?.small;
+    applyPalette(fallbackPalette(seed));
+    let alive = true;
+    paletteFromArtwork(art, seed).then((palette) => {
+      if (alive) applyPalette(palette);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [current?.id, current?.art?.large, current?.art?.medium, current?.art?.small]);
 
   /* ----------------------------- history logging ---------------------------- */
   useEffect(() => {

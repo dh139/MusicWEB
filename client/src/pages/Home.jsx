@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, History, Pause, Play, Sparkles } from "lucide-react";
 import { musicApi } from "../lib/api";
-import { useAuth } from "../store/AuthContext";
 import { useLibrary } from "../store/LibraryContext";
 import { usePlayer } from "../store/PlayerContext";
 import { greeting } from "../lib/format";
@@ -10,7 +9,6 @@ import { MediaCard, Shelf } from "../components/MediaCard";
 import { Artwork, CardSkeletonRow } from "../components/ui";
 
 export default function Home() {
-  const { user } = useAuth();
   const { recent } = useLibrary();
   const { playQueue, current, playing, toggle } = usePlayer();
   const [data, setData] = useState(null);
@@ -36,16 +34,12 @@ export default function Home() {
     (section) =>
       section.items?.length && !section.items.slice(0, 3).every((item) => listenIds.has(item.id))
   );
-  const firstName = user?.name?.split(" ")[0];
 
   return (
     <div className="page-inner">
       <div className="greeting">
         <div>
-          <h1>
-            {greeting()}
-            {firstName ? `, ${firstName}` : ""}
-          </h1>
+          <h1>{greeting()}</h1>
           <p>{loading ? "Tuning into what's happening right now…" : "Here's what's moving today. Press play and drift."}</p>
         </div>
         <Link className="btn btn-ghost btn-sm" to="/app/explore">
@@ -55,7 +49,7 @@ export default function Home() {
 
       {error ? (
         <div className="form-error" role="alert">
-          {error} — make sure the music service is running on port 8000.
+          {error} — the music service is unreachable. Check your connection and try again.
         </div>
       ) : null}
 

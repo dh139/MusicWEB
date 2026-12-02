@@ -30,7 +30,7 @@
   --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
 
   --sidebar-w: 252px;
-  --player-h: 92px;
+  --player-h: 100px;
   --topbar-h: 64px;
 
   --shadow-pop: 0 24px 60px rgba(0, 0, 0, 0.55);

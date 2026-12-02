@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  AudioLines,
   Heart,
   ListMusic,
   Mic2,
@@ -36,6 +37,7 @@ export default function PlayerBar() {
     cycleRepeat,
     volume,
     setVolume,
+    queue,
     queueOpen,
     setQueueOpen,
     contextLabel,
@@ -83,17 +85,53 @@ export default function PlayerBar() {
     }
   }
 
+  useEffect(() => {
+    const onKey = (event) => {
+      const target = event.target;
+      if (target?.closest?.("input, textarea, select, button, a, [contenteditable='true']")) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.code === "Space") {
+        event.preventDefault();
+        toggle();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        next(false);
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        prev();
+      } else if (event.key.toLowerCase() === "m") {
+        muteToggle();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toggle, next, prev, volume]);
+
   return (
     <div className="player-shell">
-      <div className="player">
+      <div className={cx("player", current ? "has-track" : "is-idle")}>
         <div className="player-now">
           {current ? (
             <>
               <div className="player-art">
                 <Artwork art={current.art} alt="" size={18} />
+                {playing ? (
+                  <span className="art-eq" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                ) : null}
               </div>
               <div className="player-text">
-                <div className="player-title">{current.title}</div>
+                {current.albumId ? (
+                  <Link className="player-title" to={`/app/album/${current.albumId}`}>
+                    {current.title}
+                  </Link>
+                ) : (
+                  <div className="player-title">{current.title}</div>
+                )}
                 <div className="player-artist">
                   {artist?.id ? (
                     <Link to={`/app/artist/${artist.id}`}>{artistNames(current.artists)}</Link>
@@ -103,18 +141,23 @@ export default function PlayerBar() {
                 </div>
               </div>
               <button
-                className={cx("icon-btn", liked && "is-active")}
+                className={cx("icon-btn player-like", liked && "is-active")}
                 onClick={() => current && toggleLike(current)}
                 aria-label={liked ? "Remove from Liked Songs" : "Save to Liked Songs"}
                 aria-pressed={liked}
-                style={{ width: 36, height: 36 }}
               >
                 <Heart size={16} fill={liked ? "currentColor" : "none"} />
               </button>
             </>
           ) : (
             <div className="player-empty">
-              <span className="dot" /> Pick a song to start listening
+              <span className="player-idle-mark">
+                <AudioLines size={18} />
+              </span>
+              <span>
+                <b>Nothing playing</b>
+                <small>Pick a song to start listening</small>
+              </span>
             </div>
           )}
         </div>
@@ -173,25 +216,28 @@ export default function PlayerBar() {
         </div>
 
         <div className="player-right">
-          <button
-            className="icon-btn"
-            onClick={() => setLyricsOpen(true)}
-            aria-label="Lyrics"
-            title="Lyrics"
-            disabled={!current}
-          >
-            <Mic2 size={17} />
-          </button>
-          <button
-            className={cx("icon-btn", queueOpen && "is-active")}
-            onClick={() => setQueueOpen(!queueOpen)}
-            aria-label="Queue"
-            title="Queue"
-          >
-            <ListMusic size={17} />
-          </button>
+          <div className="player-tools">
+            <button
+              className="icon-btn"
+              onClick={() => setLyricsOpen(true)}
+              aria-label="Lyrics"
+              title="Lyrics"
+              disabled={!current}
+            >
+              <Mic2 size={17} />
+            </button>
+            <button
+              className={cx("icon-btn queue-toggle", queueOpen && "is-active")}
+              onClick={() => setQueueOpen(!queueOpen)}
+              aria-label="Queue"
+              title="Queue"
+            >
+              <ListMusic size={17} />
+              {queue.length ? <span className="tool-badge">{queue.length > 99 ? "99+" : queue.length}</span> : null}
+            </button>
+          </div>
           <div className="volume-wrap">
-            <button className="icon-btn" onClick={muteToggle} aria-label="Mute" style={{ width: 36, height: 36 }}>
+            <button className="icon-btn" onClick={muteToggle} aria-label="Mute" title="Mute">
               {volume === 0 ? <VolumeX size={17} /> : volume < 0.5 ? <Volume1 size={17} /> : <Volume2 size={17} />}
             </button>
             <input

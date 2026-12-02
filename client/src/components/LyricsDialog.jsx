@@ -37,7 +37,7 @@ export function LyricsDialog({ track, onClose }) {
 
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label="Lyrics" style={{ maxWidth: 540 }}>
+      <div className="modal lyrics-modal" role="dialog" aria-modal="true" aria-label="Lyrics" style={{ maxWidth: 540 }}>
         <div className="modal-head">
           <div>
             <h3>Lyrics</h3>

@@ -1,67 +1,20 @@
-import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ListMusic, Play, Shuffle, Trash2 } from "lucide-react";
-import { api } from "../lib/api";
-import { useAuth } from "../store/AuthContext";
 import { useLibrary } from "../store/LibraryContext";
 import { usePlayer } from "../store/PlayerContext";
 import { formatTime, plural } from "../lib/format";
 import { TrackRow } from "../components/TrackRow";
 import { DetailHeader } from "../components/DetailHeader";
-import { PageLoader } from "../components/ui";
 
 export default function UserPlaylistPage() {
   const { id } = useParams();
-  const { user, booting } = useAuth();
-  const { deletePlaylist } = useLibrary();
+  const { playlists, deletePlaylist, removeTrackFromPlaylist } = useLibrary();
   const { playQueue } = usePlayer();
   const navigate = useNavigate();
 
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const playlist = playlists.find((item) => item.id === id);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const playlist = await api(`/library/playlists/${id}`);
-      setData(playlist);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    if (booting) return;
-    if (!user) {
-      setLoading(false);
-      setError("Sign in to open your playlist.");
-      return;
-    }
-    load();
-  }, [booting, user, load]);
-
-  async function removeTrack(track) {
-    try {
-      await api(`/library/playlists/${id}/tracks/${track.id}`, { method: "DELETE" });
-      setData((prev) => prev && { ...prev, tracks: prev.tracks.filter((t) => t.id !== track.id) });
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  async function handleDelete() {
-    if (!window.confirm("Delete this playlist? This cannot be undone.")) return;
-    const ok = await deletePlaylist(id);
-    if (ok) navigate("/app/library");
-  }
-
-  if (booting || loading) return <PageLoader />;
-
-  if (error || !data) {
+  if (!playlist) {
     return (
       <div className="page-inner">
         <div className="empty">
@@ -69,30 +22,30 @@ export default function UserPlaylistPage() {
             <ListMusic size={24} />
           </div>
           <h3>Playlist unavailable</h3>
-          <p>{error || "We couldn't open this playlist."}</p>
-          {!user ? (
-            <Link className="btn btn-accent" to="/login">
-              Log in
-            </Link>
-          ) : (
-            <Link className="btn btn-ghost" to="/app/library">
-              Back to library
-            </Link>
-          )}
+          <p>This playlist isn't stored in this browser.</p>
+          <Link className="btn btn-ghost" to="/app/library">
+            Back to library
+          </Link>
         </div>
       </div>
     );
   }
 
-  const total = data.tracks?.reduce((sum, t) => sum + (t.durationSeconds || 0), 0) || 0;
-  const art = data.tracks?.[0]?.art || null;
+  const tracks = playlist.tracks || [];
+  const total = tracks.reduce((sum, track) => sum + (track.durationSeconds || 0), 0);
+
+  function handleDelete() {
+    if (!window.confirm("Delete this playlist? This cannot be undone.")) return;
+    deletePlaylist(playlist.id);
+    navigate("/app/library");
+  }
 
   return (
     <div className="page-inner">
       <DetailHeader
-        art={art}
+        art={playlist.art || tracks[0]?.art || null}
         eyebrow="Playlist · Yours"
-        title={data.name}
+        title={playlist.name}
         fallback={
           <div style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "#3a3a48" }}>
             <ListMusic size={44} />
@@ -100,9 +53,9 @@ export default function UserPlaylistPage() {
         }
         meta={
           <>
-            <b>{user?.name}</b>
+            <b>This device</b>
             <span className="sep" />
-            <span>{plural(data.tracks?.length || 0, "song")}</span>
+            <span>{plural(tracks.length, "song")}</span>
             {total ? (
               <>
                 <span className="sep" />
@@ -115,8 +68,8 @@ export default function UserPlaylistPage() {
           <>
             <button
               className="play-btn"
-              onClick={() => playQueue(data.tracks, 0, data.name)}
-              disabled={!data.tracks?.length}
+              onClick={() => playQueue(tracks, 0, playlist.name)}
+              disabled={!tracks.length}
               aria-label="Play playlist"
             >
               <Play size={24} fill="currentColor" />
@@ -124,10 +77,10 @@ export default function UserPlaylistPage() {
             <button
               className="icon-btn"
               onClick={() => {
-                if (!data.tracks?.length) return;
-                playQueue([...data.tracks].sort(() => Math.random() - 0.5), 0, `${data.name} · Shuffled`);
+                if (!tracks.length) return;
+                playQueue([...tracks].sort(() => Math.random() - 0.5), 0, `${playlist.name} · Shuffled`);
               }}
-              disabled={!data.tracks?.length}
+              disabled={!tracks.length}
               aria-label="Shuffle playlist"
               title="Shuffle"
             >
@@ -138,21 +91,21 @@ export default function UserPlaylistPage() {
             </button>
           </>
         }
-        description={data.description}
+        description={playlist.description}
       />
 
-      {data.tracks?.length ? (
+      {tracks.length ? (
         <>
           <div className="section-rule" />
           <div className="track-list">
-            {data.tracks.map((track, i) => (
+            {tracks.map((track, i) => (
               <TrackRow
                 key={`${track.id}-${i}`}
                 track={track}
                 index={i}
-                list={data.tracks}
-                contextLabel={data.name}
-                onRemove={removeTrack}
+                list={tracks}
+                contextLabel={playlist.name}
+                onRemove={(item) => removeTrackFromPlaylist(playlist.id, item.id)}
               />
             ))}
           </div>

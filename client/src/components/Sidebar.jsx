@@ -1,26 +1,14 @@
 import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import {
-  Compass,
-  Heart,
-  Home,
-  ListMusic,
-  LogIn,
-  LogOut,
-  Plus,
-  Search,
-  Settings2,
-} from "lucide-react";
-import { useAuth } from "../store/AuthContext";
+import { Compass, HardDrive, Heart, Home, ListMusic, Plus, Search } from "lucide-react";
 import { useLibrary } from "../store/LibraryContext";
-import { initials, plural } from "../lib/format";
-import { Artwork, EmptyState } from "./ui";
+import { plural } from "../lib/format";
+import { Artwork } from "./ui";
 import { CreatePlaylistDialog } from "./Dialogs";
 
 const navItem = ({ isActive }) => (isActive ? "nav-link active" : "nav-link");
 
 export default function Sidebar() {
-  const { user, logout } = useAuth();
   const { playlists, likes } = useLibrary();
   const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
@@ -29,7 +17,7 @@ export default function Sidebar() {
     <>
       <aside className="sidebar">
         <div className="side-card">
-          <Link to="/" className="brand">
+          <Link to="/app" className="brand">
             <span className="brand-mark" />
             RASA
             <span className="brand-sub">beta</span>
@@ -84,47 +72,26 @@ export default function Sidebar() {
                 </Link>
               ))}
 
-              {!user && playlists.length === 0 ? (
-                <p style={{ padding: "8px 12px", fontSize: 12.5, color: "var(--muted)", lineHeight: 1.5 }}>
-                  Sign in to create playlists and save the songs you love.
-                </p>
+              {playlists.length === 0 ? (
+                <button className="side-empty" onClick={() => setCreating(true)}>
+                  <Plus size={14} />
+                  Build your first playlist
+                </button>
               ) : null}
             </div>
           </nav>
         </div>
 
         <div className="side-card sidebar-foot">
-          {user ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              <Link className="sidebar-user" to="/app/library" style={{ flex: 1, minWidth: 0 }}>
-                <span className="avatar">{initials(user.name)}</span>
-                <span className="sidebar-user-text">
-                  <b>{user.name}</b>
-                  <span>Free account</span>
-                </span>
-              </Link>
-              <button
-                className="icon-btn"
-                aria-label="Log out"
-                title="Log out"
-                onClick={() => {
-                  logout();
-                  navigate("/");
-                }}
-              >
-                <LogOut size={16} />
-              </button>
-            </div>
-          ) : (
-            <div style={{ display: "grid", gap: 8 }}>
-              <Link className="btn btn-accent btn-sm btn-block" to="/signup">
-                Create free account
-              </Link>
-              <Link className="btn btn-ghost btn-sm btn-block" to="/login">
-                <LogIn size={16} /> Log in
-              </Link>
-            </div>
-          )}
+          <div className="device-card">
+            <span className="device-icon">
+              <HardDrive size={16} />
+            </span>
+            <span className="device-text">
+              <b>On this device</b>
+              <span>Likes &amp; playlists save locally</span>
+            </span>
+          </div>
         </div>
       </aside>
 

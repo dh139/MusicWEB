@@ -2,42 +2,49 @@ import "dotenv/config";
 import dns from "node:dns";
 import net from "node:net";
 import path from "node:path";
-
-dns.setDefaultResultOrder("ipv4first");
-net.setDefaultAutoSelectFamily(false);
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import cors from "cors";
-import { connectDB } from "./db.js";
-import authRoutes from "./routes/auth.js";
 import musicRoutes from "./routes/music.js";
-import libraryRoutes from "./routes/library.js";
+
+// Some hosts resolve YouTube slowly over IPv6; prefer IPv4 for predictable
+// upstream connections.
+dns.setDefaultResultOrder("ipv4first");
+net.setDefaultAutoSelectFamily(false);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
 
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+
 app.use(
   cors({
-    origin: process.env.CLIENT_ORIGIN?.split(",") || true,
+    origin: process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(",") : true,
     credentials: false,
+    maxAge: 86400,
   })
 );
-app.use(express.json({ limit: "256kb" }));
+app.use(express.json({ limit: "64kb" }));
 
 app.get("/api/health", (req, res) => {
-  res.json({ ok: true, service: "rasa-server", uptime: process.uptime() });
+  res.json({
+    ok: true,
+    service: "rasa-server",
+    runtime: "node",
+    uptime: Math.round(process.uptime()),
+  });
 });
 
-app.use("/api/auth", authRoutes);
 app.use("/api/music", musicRoutes);
-app.use("/api/library", libraryRoutes);
 
-/* Serve the built client when it exists (single-service deploy). */
+/* Serve the built client when it exists. This keeps a single-service local
+   preview working while production serves the client from Vercel. */
 const clientDist = path.resolve(__dirname, "../../client/dist");
 if (fs.existsSync(clientDist)) {
-  app.use(express.static(clientDist));
+  app.use(express.static(clientDist, { maxAge: "1h", index: false }));
   app.get(/^\/(?!api).*/, (req, res) => {
     res.sendFile(path.join(clientDist, "index.html"));
   });
@@ -55,14 +62,4 @@ app.use((err, req, res, next) => {
   res.status(err.status || 500).json({ error: detail || "Something went wrong." });
 });
 
-async function start() {
-  try {
-    await connectDB();
-  } catch (err) {
-    console.error("[db] MongoDB connection failed — library features will be unavailable.");
-    console.error(`      ${err.message}`);
-  }
-  app.listen(PORT, () => console.log(`[api] http://localhost:${PORT}`));
-}
-
-start();
+app.listen(PORT, () => console.log(`[api] http://localhost:${PORT}`));

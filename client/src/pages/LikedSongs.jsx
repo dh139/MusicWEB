@@ -1,6 +1,5 @@
 import { Link } from "react-router-dom";
 import { Heart, Play, Shuffle } from "lucide-react";
-import { useAuth } from "../store/AuthContext";
 import { useLibrary } from "../store/LibraryContext";
 import { usePlayer } from "../store/PlayerContext";
 import { formatTime, plural } from "../lib/format";
@@ -17,8 +16,7 @@ function shuffled(list) {
 }
 
 export default function LikedSongs() {
-  const { user } = useAuth();
-  const { likes, loading, toggleLike } = useLibrary();
+  const { likes, toggleLike } = useLibrary();
   const { playQueue } = usePlayer();
 
   const total = likes.reduce((sum, t) => sum + (t.durationSeconds || 0), 0);
@@ -41,7 +39,7 @@ export default function LikedSongs() {
           <span className="eyebrow">Playlist</span>
           <h1 className="detail-title">Liked Songs</h1>
           <div className="detail-meta">
-            {user ? <b>{user.name}</b> : <b>This device</b>}
+            <b>This device</b>
             <span className="sep" />
             <span>{plural(likes.length, "song")}</span>
             {total ? (
@@ -64,8 +62,7 @@ export default function LikedSongs() {
               className="icon-btn"
               onClick={() => {
                 if (!likes.length) return;
-                const copy = shuffled(likes);
-                playQueue(copy, 0, "Liked Songs · Shuffled");
+                playQueue(shuffled(likes), 0, "Liked Songs · Shuffled");
               }}
               disabled={!likes.length}
               aria-label="Shuffle liked songs"
@@ -73,24 +70,15 @@ export default function LikedSongs() {
             >
               <Shuffle size={19} />
             </button>
-            {!user ? (
-              <Link className="btn btn-ghost btn-sm" to="/signup">
-                Sign in to sync
-              </Link>
-            ) : null}
           </div>
         </div>
       </div>
 
-      {!user ? (
-        <p className="muted" style={{ fontSize: 12.5, marginBottom: 20 }}>
-          You're listening as a guest. Likes are stored on this device only.
-        </p>
-      ) : null}
+      <p className="muted" style={{ fontSize: 12.5, marginBottom: 20 }}>
+        Saved in this browser only. Your collection is private to this device.
+      </p>
 
-      {loading && !likes.length ? (
-        <div className="loading-line" />
-      ) : likes.length ? (
+      {likes.length ? (
         <div className="track-list">
           {likes.map((track, i) => (
             <TrackRow
