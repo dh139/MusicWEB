@@ -1,5 +1,10 @@
 import "dotenv/config";
+import dns from "node:dns";
+import net from "node:net";
 import path from "node:path";
+
+dns.setDefaultResultOrder("ipv4first");
+net.setDefaultAutoSelectFamily(false);
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import express from "express";
@@ -43,9 +48,11 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  console.error(`[error] ${req.method} ${req.originalUrl} →`, err.message);
+  const cause = err.cause?.code || err.cause?.message || "";
+  const detail = cause ? `${err.message} (${cause})` : err.message;
+  console.error(`[error] ${req.method} ${req.originalUrl} →`, detail);
   if (res.headersSent) return next(err);
-  res.status(err.status || 500).json({ error: err.message || "Something went wrong." });
+  res.status(err.status || 500).json({ error: detail || "Something went wrong." });
 });
 
 async function start() {
